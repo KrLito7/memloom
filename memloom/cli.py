@@ -1,6 +1,7 @@
 """Command line entry point.
 
     memloom build  --out ./vault          # the only command most people need
+    memloom serve  --out ./vault          # browse & search in your browser
     memloom scan                          # what would be read, and from where
     memloom doctor                        # why is my vault empty?
 """
@@ -79,6 +80,9 @@ def cmd_build(args) -> int:
         quiet=args.quiet,
         verbose=args.verbose,
         full=args.full,
+        enrich=args.enrich,
+        llm_base=args.llm_base,
+        llm_model=args.llm_model,
     )
 
     if args.json:
@@ -101,6 +105,11 @@ def cmd_build(args) -> int:
     if result["pruned"]:
         print(f"清理   {result['pruned']} 个过期页面")
     print("缓存   复用 {} / 新解析 {}".format(result["reused"], result["parsed"]))
+    if args.enrich:
+        es = result.get("enrich_stats") or {}
+        print("增强   缓存 {} / 新生成 {} / 跳过 {}".format(
+            es.get("cached", 0), es.get("generated", 0), es.get("skipped_no_key", 0) + es.get("failed", 0)
+        ))
     print(f"耗时   {result['seconds']}s")
     if result["problems"]:
         print()
@@ -112,6 +121,28 @@ def cmd_build(args) -> int:
         print(f"库在   {result['out']}")
         print("用 Obsidian 打开这个文件夹即可。")
     return 0 if (result["ok"] or args.dry_run) else 1
+
+
+# ------------------------------------------------------------------ serve
+
+def cmd_serve(args) -> int:
+    from .server import serve
+
+    out_dir = os.path.abspath(args.out)
+    if args.build:
+        from .vault import build
+
+        roots = _roots_from_args(args.root)
+        build(
+            out_dir=out_dir,
+            roots=roots,
+            only=args.adapter if args.adapter != "auto" else None,
+            enrich=args.enrich,
+            llm_base=args.llm_base,
+            llm_model=args.llm_model,
+            quiet=args.quiet,
+        )
+    return serve(out_dir, host=args.host, port=args.port, open_browser=args.open)
 
 
 # ------------------------------------------------------------------ scan
@@ -251,7 +282,25 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--quiet", "-q", action="store_true", help="一个文件都不打印，只留汇总")
     b.add_argument("--verbose", "-v", action="store_true",
                    help="连命中缓存的文件也打印（默认只打印本次真正解析的）")
+    b.add_argument("--enrich", action="store_true",
+                   help="可选：用 OpenAI 兼容接口为主题生成直观标题与跨会话摘要（需 OPENAI_API_KEY）")
+    b.add_argument("--llm-base", default=None, help="可选：覆盖 --enrich 接口地址（OpenAI 兼容 /v1）")
+    b.add_argument("--llm-model", default=None, help="可选：覆盖 --enrich 模型名")
     b.set_defaults(func=cmd_build)
+
+    sv = sub.add_parser("serve", help="启动本地 Web 检索与图谱控制台")
+    sv.add_argument("--out", "-o", default="vault", help="记忆库目录（默认 ./vault）")
+    sv.add_argument("--host", default="127.0.0.1", help="监听地址（默认 127.0.0.1）")
+    sv.add_argument("--port", "-p", type=int, default=8765, help="监听端口（默认 8765）")
+    sv.add_argument("--open", action="store_true", help="启动后自动打开默认浏览器")
+    sv.add_argument("--build", action="store_true", help="启动服务前先执行一次增量构建")
+    sv.add_argument("--root", action="append", help="配合 --build 的额外采集路径")
+    sv.add_argument("--adapter", default="auto", help="配合 --build 的适配器筛选")
+    sv.add_argument("--enrich", action="store_true", help="配合 --build 开启主题摘要增强")
+    sv.add_argument("--llm-base", default=None, help="配合 --build --enrich 指定接口地址")
+    sv.add_argument("--llm-model", default=None, help="配合 --build --enrich 指定模型名")
+    sv.add_argument("--quiet", "-q", action="store_true", help="安静模式")
+    sv.set_defaults(func=cmd_serve)
 
     s = sub.add_parser("scan", help="看看会读哪些文件")
     s.add_argument("--root", action="append", help="额外的采集路径，可多次")

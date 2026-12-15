@@ -58,11 +58,11 @@ class MyTool(Adapter):
 
 `~/.codex/sessions/**/*.jsonl`，事件在 `payload` 里：
 
-- `session_meta` → id / cwd / model
+- `session_meta` → id / cwd / model（同时支持 `base_instructions.provenance.model` 兜底）
 - `event_msg` 里的 `user_message` / `agent_message` → 一问一答
-- `response_item` 里的 `function_call` / `function_call_output` → 工具调用
+- `response_item` 里的 `function_call` / `function_call_output` → 工具调用，并过滤 `<EXTERNAL SESSION IMPORTED>` 等导入占位提示
 
-⚠️ 本机没有 Codex 档案，这个适配器**只用合成 fixture 验证过**。真跑出问题请开 issue 贴一段脱敏后的 rollout。
+已在真实 Codex Desktop 存档与合成 fixture 上验证通过。
 
 ### Antigravity
 

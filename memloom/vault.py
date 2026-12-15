@@ -242,6 +242,11 @@ def build(
     quiet: bool = False,
     verbose: bool = False,
     full: bool = False,
+    enrich: bool = False,
+    llm_base: Optional[str] = None,
+    llm_model: Optional[str] = None,
+    llm_api_key: Optional[str] = None,
+    enrich_urlopen=None,
 ) -> dict:
     started = time.time()
     pairs = scan(roots, only)
@@ -270,6 +275,22 @@ def build(
     projects = group_projects(kept, factsmap, split_threshold=split_threshold)
     topics = group_topics(kept, factsmap)
 
+    enrichment = None
+    enrich_stats = {"cached": 0, "generated": 0, "failed": 0, "skipped_no_key": 0}
+    if enrich and topics:
+        from .enrich import enrich_topics
+
+        enrich_kw = {
+            "api_base": llm_base,
+            "model": llm_model,
+            "api_key": llm_api_key,
+            "dry_run": dry_run,
+            "quiet": quiet,
+        }
+        if enrich_urlopen is not None:
+            enrich_kw["urlopen"] = enrich_urlopen
+        enrichment, enrich_stats = enrich_topics(topics, kept, out_dir, **enrich_kw)
+
     facts_topic = topics
     topics_by_session: Dict[str, List] = {}
     for t in topics:
@@ -281,7 +302,7 @@ def build(
             proj_of[sid] = p
 
     pages: List[Tuple[str, str]] = []
-    pages.append((f"{INDEX_NAME}.md", render_index(kept, projects, topics, source_label, tag_prefix, title)))
+    pages.append((f"{INDEX_NAME}.md", render_index(kept, projects, topics, source_label, tag_prefix, title, enrichment=enrichment)))
     pages.append(
         (
             f"{GUIDE_NAME}.md",
@@ -292,16 +313,16 @@ def build(
         rel = f"{DIR_PROJECT}/{p.name}.md"
         related = [t for t in facts_topic if set(t.sessions) & set(p.sessions)]
         related.sort(key=lambda t: -len(set(t.sessions) & set(p.sessions)))
-        pages.append((rel, render_project(p, kept, factsmap, related[:12], source_label, tag_prefix)))
+        pages.append((rel, render_project(p, kept, factsmap, related[:12], source_label, tag_prefix, enrichment=enrichment)))
     for sid, s in kept.items():
         rel = f"{DIR_SESSION}/{session_page_name(s)}.md"
         pages.append(
             (rel, render_session(s, factsmap.get(sid), proj_of.get(sid), topics_by_session.get(sid, []),
-                                 source_label, tag_prefix))
+                                 source_label, tag_prefix, enrichment=enrichment))
         )
     for t in topics:
         rel = f"{DIR_TOPIC}/{topic_page_name(t)}.md"
-        pages.append((rel, render_topic(t, kept, source_label, tag_prefix)))
+        pages.append((rel, render_topic(t, kept, source_label, tag_prefix, enrichment=enrichment)))
     pages.append((f"{DIR_ARCHIVE}/README.md", render_archive_note(source_label, tag_prefix, kept)))
     pages = _uniq_page_names(pages)
 
@@ -338,4 +359,6 @@ def build(
         "problems": problems[:20],
         "project_names": [p.name for p in projects],
         "topic_titles": [t.title for t in topics[:20]],
+        "enriched": len(enrichment) if enrichment else 0,
+        "enrich_stats": enrich_stats,
     }

@@ -246,6 +246,7 @@ _GENERIC_DIRS = {
     # OS / browser / installer plumbing that sessions touch but never *work on*
     "appdata", "chrome-profile", "state", "globalstorage", "program", "program files",
     "program files (x86)", "windowsapps", "local", "roaming", "programdata",
+    "browser_sandbox", "screenshots", "uploads", "references", ".system_generated",
 }
 
 #: auto-generated task / job ids (``b08k6i984``): letters mixed with digits, no separators

@@ -8,10 +8,8 @@ Format: ``~/.codex/sessions/YYYY/MM/DD/rollout-<ts>-<uuid>.jsonl``, each line
     response_item    payload = {type: "message"|"function_call"|"function_call_output", ...}
     event_msg        payload = {type: "user_message"|"agent_message"|"token_count", ...}
 
-.. warning::
-   Written from the documented rollout schema and fixtures, not yet validated against a
-   live Codex install on this machine (no ``~/.codex`` present). Treated as beta: if your
-   files look different, open an issue with one line of the file and we add the shape.
+.. note::
+   Validated against live Codex Desktop rollouts and synthetic fixtures.
 """
 
 from __future__ import annotations
@@ -25,6 +23,9 @@ from ..util import parse_iso
 from .base import Adapter, clip, fallback_title, read_jsonl, squash, texts_of
 
 __all__ = ["CodexAdapter"]
+
+
+_NOISE_TEXTS = {"<EXTERNAL SESSION IMPORTED>"}
 
 
 class CodexAdapter(Adapter):
@@ -64,6 +65,10 @@ class CodexAdapter(Adapter):
             if t == "session_meta":
                 sid = p.get("id") or sid
                 cwd = p.get("cwd") or cwd
+                base_instr = p.get("base_instructions")
+                prov = base_instr.get("provenance") if isinstance(base_instr, dict) else None
+                prov_model = prov.get("model") if isinstance(prov, dict) else None
+                model = p.get("model") or prov_model or model
                 meta = {"originator": p.get("originator"), "cli_version": p.get("cli_version")}
                 continue
             if t == "turn_context":
@@ -80,7 +85,7 @@ class CodexAdapter(Adapter):
                         turns.append(cur)
                 elif et == "agent_message":
                     text = p.get("message") or ""
-                    if text.strip() and cur is not None:
+                    if text.strip() and text.strip() not in _NOISE_TEXTS and cur is not None:
                         cur.reply = (cur.reply + "\n\n" + clip(text, 4000)).strip() if cur.reply else clip(text, 4000)
                 continue
 
@@ -90,7 +95,7 @@ class CodexAdapter(Adapter):
             if pt == "message":
                 role = p.get("role")
                 text = texts_of(p.get("content"))
-                if not text.strip():
+                if not text.strip() or text.strip() in _NOISE_TEXTS:
                     continue
                 if role == "user":
                     if cur is None or cur.prompt:

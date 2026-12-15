@@ -102,6 +102,49 @@ class CodexLoadTest(unittest.TestCase):
         self.assertEqual([tu.name for tu in s.turns[0].tools], ["shell"])
         self.assertFalse(s.turns[0].tools[0].ok)
 
+    def test_codex_desktop_provenance_model_and_import_noise(self):
+        rows = [
+            {
+                "timestamp": "2026-12-05T11:25:50.592Z",
+                "type": "session_meta",
+                "payload": {
+                    "id": "cdx-desktop-1",
+                    "cwd": "D:/work/proj",
+                    "originator": "Codex Desktop",
+                    "base_instructions": {"provenance": {"model": "gpt-5-codex"}},
+                },
+            },
+            {
+                "timestamp": "2026-12-05T11:25:50.596Z",
+                "type": "response_item",
+                "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "hi"}]},
+            },
+            {
+                "timestamp": "2026-12-05T11:25:50.597Z",
+                "type": "response_item",
+                "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "你好！"}]},
+            },
+            {
+                "timestamp": "2026-12-05T11:25:50.598Z",
+                "type": "response_item",
+                "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "<EXTERNAL SESSION IMPORTED>"}]},
+            },
+        ]
+        d = mktemp()
+        try:
+            p = os.path.join(d, "rollout-2026-12-05.jsonl")
+            with open(p, "w", encoding="utf-8") as fh:
+                for r in rows:
+                    fh.write(json.dumps(r) + "\n")
+            s = get_adapter("codex").load(p)
+            self.assertIsNotNone(s)
+            self.assertEqual(s.model, "gpt-5-codex")
+            self.assertEqual(len(s.turns), 1)
+            self.assertEqual(s.turns[0].reply, "你好！")
+            self.assertNotIn("EXTERNAL SESSION IMPORTED", s.turns[0].reply)
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
 
 if __name__ == "__main__":
     unittest.main()

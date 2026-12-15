@@ -1,5 +1,22 @@
 # 更新日志
 
+## v0.2.0 — 2026-12-15
+
+**本地 Web 检索台（`memloom serve`）+ 可选 `--enrich` 增强 + Codex Desktop 实测加固**
+
+依然坚持纯 Python 3.9+ 标准库零第三方运行时依赖，不加 `--enrich` 时 `memloom build` 输出与 `v0.1` 逐字节一致：
+
+- **新增 `memloom serve` 本地 Web 检索台**（`memloom/server.py`、`memloom/webui.py`）：
+  - 基于标准库 `ThreadingHTTPServer`（默认仅绑定 `127.0.0.1:8765`），无需 Obsidian 即可在浏览器查看概览看板、30 天活跃柱状图、Top 工具分布、项目/主题/会话筛选、全文检索高亮、Markdown 正文与 `[[双链]]` 反向引用跳转；内置深/浅双主题。
+  - 支持 `--build`（启动前增量构建）、`--open`（自动打开浏览器）及 `POST /api/reload` 热刷新索引；严格校验文档路径防止目录穿越。
+- **新增可选 `--enrich` LLM 增强层**（`memloom/enrich.py`，默认关闭）：
+  - 使用标准库 `urllib.request` 对接 OpenAI 兼容 `/chat/completions` 接口（支持 `OPENAI_API_KEY` / `MEMLOOM_LLM_API_KEY` 与 `--llm-base` / `--llm-model`），为主题生成直观中文别名（写入 YAML `aliases` 与管道双链 `[[target|别名]]`，不改变文件名以防断链）和 `## AI 跨会话摘要`。
+  - 按主题证据摘要哈希增量缓存在 `<out>/.memloom/enrich.json`，未变动不重复请求；缺 Key 或接口异常时优雅降级回纯规则输出。
+- **Codex Desktop 实测与噪声治理**：
+  - `CodexAdapter` 补充 `session_meta.payload.base_instructions.provenance.model` 模型提取，过滤 `<EXTERNAL SESSION IMPORTED>` 等导入占位文本；`group._GENERIC_DIRS` 增补 `browser_sandbox` / `screenshots` / `uploads` / `references` / `.system_generated` 过滤。
+
+新增 10 个测试（共 89 个）。
+
 ## v0.1.4 — 2026-11-26
 
 **新增 Google Antigravity 适配器**

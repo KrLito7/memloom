@@ -53,6 +53,18 @@ def _link(name: str) -> str:
     return f"[[{name}]]"
 
 
+def _topic_link(topic: Topic, enrichment: Optional[Dict[Tuple[str, str], object]] = None,
+                with_category: bool = True) -> str:
+    base = topic_page_name(topic)
+    if enrichment:
+        item = enrichment.get((topic.category, topic.title))
+        label = getattr(item, "label", "") if item else ""
+        if label and label != _pretty(topic.title):
+            display = f"{topic.category}-{label}" if with_category else label
+            return f"[[{base}|{display}]]"
+    return _link(base)
+
+
 def _neutralize_links(text: str) -> str:
     """Stop quoted conversation text from becoming a wikilink.
 
@@ -122,7 +134,8 @@ _EPOCH = _dtmod.datetime(1970, 1, 1, tzinfo=_dtmod.timezone.utc)
 
 def render_session(session, facts: Optional[SessionFacts], project: Optional[Project],
                    topics: List[Topic], source_label: str, tag_prefix: str,
-                   prompt_cap: int = 900, reply_cap: int = 600) -> str:
+                   prompt_cap: int = 900, reply_cap: int = 600,
+                   enrichment: Optional[Dict[Tuple[str, str], object]] = None) -> str:
     out: List[str] = []
     out.append(
         _front_matter(
@@ -161,7 +174,7 @@ def render_session(session, facts: Optional[SessionFacts], project: Optional[Pro
         out.append("")
 
     if topics:
-        out.append("**相关主题**：" + " · ".join(_link(topic_page_name(t)) for t in topics))
+        out.append("**相关主题**：" + " · ".join(_topic_link(t, enrichment, with_category=True) for t in topics))
         out.append("")
 
     # -- what the user asked (this is the honest substitute for an LLM summary)
@@ -253,7 +266,8 @@ def _mark() -> str:
 # ------------------------------------------------------------------ project page
 
 def render_project(project: Project, sessions: Dict[str, object], factsmap: Dict[str, SessionFacts],
-                   topics: List[Topic], source_label: str, tag_prefix: str) -> str:
+                   topics: List[Topic], source_label: str, tag_prefix: str,
+                   enrichment: Optional[Dict[Tuple[str, str], object]] = None) -> str:
     ordered = _ordered_sessions(sessions, project.sessions)
     out: List[str] = []
     out.append(
@@ -309,7 +323,7 @@ def render_project(project: Project, sessions: Dict[str, object], factsmap: Dict
     if topics:
         out.append("## 相关主题")
         out.append("")
-        out.append(" · ".join(_link(topic_page_name(t)) for t in topics))
+        out.append(" · ".join(_topic_link(t, enrichment, with_category=True) for t in topics))
         out.append("")
 
     if project.errors:
@@ -326,15 +340,40 @@ def render_project(project: Project, sessions: Dict[str, object], factsmap: Dict
 
 # ------------------------------------------------------------------ topic page
 
-def render_topic(topic: Topic, sessions: Dict[str, object], source_label: str, tag_prefix: str) -> str:
+def render_topic(topic: Topic, sessions: Dict[str, object], source_label: str, tag_prefix: str,
+                 enrichment: Optional[Dict[Tuple[str, str], object]] = None) -> str:
+    item = enrichment.get((topic.category, topic.title)) if enrichment else None
+    label = getattr(item, "label", "") if item else ""
+    summary = getattr(item, "summary", "") if item else ""
+    model_used = getattr(item, "model", "") if item else ""
+    raw_title = _pretty(topic.title)
+    heading = label or raw_title
+
+    extra_meta = [f"分类: {topic.category}", f"会话数: {len(topic.sessions)}"]
+    if label and label != raw_title:
+        safe_alias = label.replace('"', "").replace("\\", "")
+        extra_meta.append(f'aliases: ["{safe_alias}"]')
+
     out: List[str] = []
-    out.append(_front_matter("主题", source_label, tag_prefix, [f"分类: {topic.category}", f"会话数: {len(topic.sessions)}"]))
-    out.append(f"# {_pretty(topic.title)}")
+    out.append(_front_matter("主题", source_label, tag_prefix, extra_meta))
+    out.append(f"# {heading}")
     out.append("")
     out.append(f"← 返回 {_link(INDEX_NAME)}")
     out.append("")
+    if label and label != raw_title:
+        out.append(f"> 规则指纹：`{raw_title}`")
+        out.append("")
     out.append(f"出现在 **{len(topic.sessions)} 个会话**里。")
     out.append("")
+
+    if summary:
+        out.append("## AI 跨会话摘要")
+        out.append("")
+        out.append(summary)
+        if model_used:
+            out.append("")
+            out.append(f"> 可选增强模型：`{model_used}`")
+        out.append("")
 
     ordered = _ordered_sessions(sessions, topic.sessions)
     if ordered:
@@ -362,7 +401,8 @@ def render_topic(topic: Topic, sessions: Dict[str, object], source_label: str, t
 # ------------------------------------------------------------------ index
 
 def render_index(sessions: Dict[str, object], projects: List[Project], topics: List[Topic],
-                 source_label: str, tag_prefix: str, title: str) -> str:
+                 source_label: str, tag_prefix: str, title: str,
+                 enrichment: Optional[Dict[Tuple[str, str], object]] = None) -> str:
     ordered = _ordered_sessions(sessions, list(sessions.keys()))
     out: List[str] = []
     out.append(_front_matter("索引", source_label, tag_prefix, [f"会话数: {len(sessions)}", f"项目数: {len(projects)}", f"主题数: {len(topics)}"]))
@@ -401,14 +441,14 @@ def render_index(sessions: Dict[str, object], projects: List[Project], topics: L
                 continue
             out.append(f"**{cat}**（{len(items)}）")
             out.append("")
-            out.append(" · ".join(_link(topic_page_name(t)) for t in items))
+            out.append(" · ".join(_topic_link(t, enrichment, with_category=False) for t in items))
             out.append("")
         for cat, items in groups.items():
             if cat in _CATEGORY_ORDER:
                 continue
             out.append(f"**{cat}**（{len(items)}）")
             out.append("")
-            out.append(" · ".join(_link(topic_page_name(t)) for t in items))
+            out.append(" · ".join(_topic_link(t, enrichment, with_category=False) for t in items))
             out.append("")
 
     out.append("## 三、会话时间线（最近 40 条）")

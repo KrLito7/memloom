@@ -119,12 +119,14 @@ class TopicTest(unittest.TestCase):
 
     def test_generic_folders_do_not_become_code_topics(self):
         sessions = {
-            sid: mk(sid, "D:/w/p", "改 D:/w/p/shared/x{}.ts".format(sid))
+            sid: mk(sid, "D:/w/p", "改 D:/w/p/shared/x{}.ts and D:/w/p/browser_sandbox/screenshots/s{}.png".format(sid, sid))
             for sid in ("a", "b", "c")
         }
         facts = {sid: analyze(s) for sid, s in sessions.items()}
         code = [t for t in group_topics(sessions, facts) if t.category == "代码"]
-        self.assertEqual([t.title for t in code if t.title.lower() == "shared"], [])
+        titles = [t.title.lower() for t in code]
+        self.assertNotIn("shared", titles)
+        self.assertFalse(any("browser_sandbox" in x or "screenshots" in x for x in titles), titles)
 
 
 if __name__ == "__main__":

@@ -76,10 +76,10 @@ vault/
 | 规矩 | 意味着什么 |
 |---|---|
 | **零第三方运行时依赖** | 纯 Python 标准库，3.9+ 能跑。没有 `pip install` 失败、没有依赖冲突、没有供应链风险。 |
-| **不用 LLM** | 路径、命令、错误、工具统计、标题全部由规则抽取。同一批档案跑两次，结果逐字节一致 —— 可以进 git、可以 diff。 |
-| **只读你的档案** | 不修改、不移动、不在档案目录里写任何东西；不上传任何内容。唯一写的地方是你指定的 `--out`。 |
+| **不用 LLM（默认）** | 路径、命令、错误、工具统计、标题全部由规则抽取。同一批档案跑两次，结果逐字节一致 —— 可以进 git、可以 diff。 |
+| **只读你的档案** | 不修改、不移动、不在档案目录里写任何东西；不上传任何内容（除非显式开启 `--enrich`）。唯一写的地方是你指定的 `--out`。 |
 
-> LLM 增强（给主题起更像人话的名字、跨会话总结）留在 v0.2，且永远是**可选的开关**，不是前置条件。
+> 在 v0.2 中，你可以用 `--enrich` 可选开启 LLM 主题命名与跨会话摘要，也可以用 `memloom serve` 直接在浏览器检索整本库；不加开关时行为与纯离线规则完全一致。
 
 ## 不想要输出？
 
@@ -160,6 +160,8 @@ pip install -e ".[zstd]"      # 顺手装 pyzstd，解压更快（不是必需�
 | `memloom build --since 30 --min-turns 3` | 只收最近 30 天、且轮次 ≥ 3 的会话 |
 | `memloom build --dry-run` | 只算不写，看看会生成多少页 |
 | `memloom build --full` | 忽略增量缓存，全部重新解析 |
+| `memloom build --enrich` | 可选：用 OpenAI 兼容接口为主题生成直观标题与跨会话摘要（结果缓存在 `.memloom/enrich.json`） |
+| `memloom serve --out DIR` | 启动本地只读 Web 检索台（`http://127.0.0.1:8765`，支持 `--build` 与 `--open`） |
 | `memloom build --verbose` | 连命中缓存的文件也回显（默认只回显本次真正解析的那几个） |
 | `memloom build --quiet` | 一个文件都不回显，只留汇总 |
 
@@ -196,7 +198,7 @@ $ memloom build --out vault        # 再跑一次，其中一份还在长
 |---|---|---|
 | **DSH** | `~/.dsh/sessions/**/*.zstd` | ✅ 已验证（本机 111 个真实档案 / 106 MB） |
 | **Claude Code** | `~/.claude/projects/<project>/*.jsonl` | ✅ 已验证（本机 27 个真实文件 / 220 MB，最大一个 120 MB） |
-| **Codex** | `~/.codex/sessions/**/*.jsonl` | ⚠️ beta：适配器按已知格式写好；本机现有 29 个 Codex 档案，但尚未逐个核对解析结果 |
+| **Codex** | `~/.codex/sessions/**/*.jsonl` | ✅ 已在真实 Codex Desktop 存档与合成 fixture 上验证（支持 `provenance.model` 与导入占位过滤） |
 | **Google Antigravity** | `~/.gemini/antigravity/brain/<对话 id>/.system_generated/logs/transcript.jsonl` | ✅ 已在本机真实对话上验证（只读 `transcript.jsonl`，`transcript_full.jsonl` 是同一份的未截断副本，会被忽略） |
 
 DSH 的 `.zstd` 是多 frame 拼接的老格式，标准库解不开。memloom 按顺序尝试：`pyzstd` → Python 3.14+ 的 `compression.zstd` → 本机 `node` 的 `zlib.zstdDecompressSync` → `zstd` 命令行；四条路都不通时给一句能照做的报错，而不是 traceback。
@@ -218,10 +220,9 @@ memloom 的做法：
 
 ## 已知局限（写在这里，不藏在代码里）
 
-- **主题名是规则拼出来的**，可能不好听（`踩坑-Error- ECONNREFUSED`）。要更像人话的名字得等 v0.2 的可选 LLM 步骤。
-- **页面不含 LLM 撰写的内容**。所有正文都来自你的 prompt、模型的回复、工具输出，和规则抽取 —— `99-使用说明.md` 里也这么写。
-- **Codex 适配器未验证**（见上表）。
-- **不做语义搜索**。链接和分类是结构化的；找关键词请用 Obsidian 自带搜索。
+- **默认主题名是规则拼出来的**，可能不好听（`踩坑-Error- ECONNREFUSED`）。需要更像人话的名字和跨会话摘要可加 `--enrich`（需配置 `OPENAI_API_KEY`）。
+- **默认页面不含 LLM 撰写的内容**。所有正文都来自你的 prompt、模型的回复、工具输出，和规则抽取 —— `99-使用说明.md` 里也这么写。
+- **全文检索可通过 `memloom serve` 或 Obsidian 完成**。Markdown 链接与分类是结构化的；需要跨会话关键词高亮搜索可直接开 `memloom serve --out ./vault`。
 
 ## 常见问题
 
@@ -234,8 +235,8 @@ memloom 的做法：
 **zstd 解不开？**
 DSH 的 `.zstd` 是多 frame 拼接的，标准库解不了。memloom 会依次试 `pyzstd` → Python 3.14 内置 → 本机 `node` → `zstd` 命令行。四条都不通时报错会告诉你缺哪条。最省事的修法是 `pip install pyzstd`。
 
-**页面名不好听（`踩坑-Error- ECONNREFUSED`）？**
-是的，规则拼出来的。v0.2 会加可选的 LLM 命名，但那永远是开关不是前置条件 —— 不想用模型的人不该被挡住。
+**主题名不好听（`踩坑-Error- ECONNREFUSED`）？**
+默认使用纯规则保证确定性；加 `--enrich`（配好 `OPENAI_API_KEY` 或 `--llm-base` / `--llm-model`）即可为主题生成直观别名与跨会话摘要，且结果会按证据哈希增量缓存，不传 `--enrich` 时完全不联网。
 
 **我删了会话档案，库里还有？**
 `build` 只增不删老页面（带生成标记的会重写）。删了源档案后重新 `build --full` 会重新结账；想彻底清空就换个 `--out` 目录重来。
@@ -252,7 +253,7 @@ DSH 的 `.zstd` 是多 frame 拼接的，标准库解不了。memloom 会依次�
 python -m unittest discover -s tests -t .
 ```
 
-59 个测试，跑 0.4 秒。fixture 是从真实档案里裁剪出来的（DSH 的紧凑事件流、Claude 的 `.jsonl`、Codex 的 rollout），不是手编的假数据 —— 格式变了测试会先红。
+89 个测试（含 DSH/Claude/Codex/Antigravity、增量缓存、`--enrich` 与本地 Web 检索台）。fixture 是从真实档案里裁剪出来的（DSH 的紧凑事件流、Claude 的 `.jsonl`、Codex 的 rollout），不是手编的假数据 —— 格式变了测试会先红。
 
 改完代码想确认没把「第二次构建是 no-op」这条核心承诺弄坏，跑一条命令就够：
 
@@ -264,9 +265,9 @@ python tools/preflight.py
 
 ## 路线图
 
-- **v0.1**（本仓库）：四种适配器（DSH / Claude Code / Codex / Antigravity）、规则抽取、项目/主题聚类、vault 渲染、增量解析（`.memloom/` 状态 + 解析缓存）、`doctor` / `scan` / `build`。
-- **v0.2**：`--enrich` 可选的 LLM 主题命名、更多来源（Cursor、Gemini CLI、Copilot）、跨机器共享缓存。
-- **v0.3**：把「同一个 bug 在三个项目里复发过」这类跨项目线索自动挖出来。
+- **v0.1**（已完成）：四种适配器（DSH / Claude Code / Codex / Antigravity）、规则抽取、项目/主题聚类、vault 渲染、增量解析（`.memloom/` 状态 + 解析缓存）、`doctor` / `scan` / `build`。
+- **v0.2**（本版本）：`memloom serve` 零依赖本地 Web 检索台（全文搜索 / 活跃分布 / 反向引用 / 深浅主题）、`--enrich` 可选 LLM 主题增强、Codex Desktop 真实格式兼容与降噪加固。
+- **v0.3**：更多来源（Cursor、Gemini CLI、Copilot）、跨项目复发线索聚合与跨机器共享缓存。
 
 ## 许可
 
