@@ -23,7 +23,7 @@ from typing import Any, Dict, Iterable, List, Optional, Set
 from .model import Session, ToolUse, Turn
 from .util import ensure_dir, sha1
 
-STATE_VERSION = 1
+STATE_VERSION = 2
 DIR_NAME = ".memloom"
 
 

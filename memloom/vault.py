@@ -14,6 +14,7 @@ from typing import Dict, List, Optional, Sequence, Set, Tuple
 from .adapters import all_default_roots, detect_adapter, get_adapter
 from .group import SessionFacts, analyze, group_projects, group_topics
 from .model import Session
+from .redact import redact_session
 from .state import Cache
 from .render import (
     DIR_ARCHIVE,
@@ -101,11 +102,13 @@ def load_all(pairs: Sequence[Tuple[str, str]], quiet: bool = False,
                 problems.append(f"{path}: {type(exc).__name__}: {exc}")
                 continue
             if s is not None and not s.is_empty():
+                redact_session(s)
                 if cache is not None:
                     cache.store(path, name, s)
         if s is None or s.is_empty():
             problems.append(f"{path}: 没有可读的对话内容")
             continue
+        redact_session(s)
         if s.id in sessions:
             old = sessions[s.id]
             if len(s.turns) > len(old.turns):
